@@ -1,0 +1,151 @@
+---
+# Prepare the demo content: lifecycle Library -> Test -> Prod, the demo's own
+# content view on the workshop's RHEL 7 repositories with the filters
+# "original packages without errata" (include) and the erratum date cutoff,
+# version 1.0 published and promoted to Test and Prod, and the two workshop
+# clients moved into Test and Prod (the workshop registered them already).
+#
+# The cutoff is derived live: the day before the earliest security advisory
+# still outstanding on the two clients (their patch level is not known
+# beforehand), so version 1.0 holds none of them and every one can be
+# patched in the demo. The job output lists those advisories.
+#
+# Idempotent: the cutoff is derived and version 1.0 published only when
+# version 1.0 does not exist (afterwards the clients' outstanding errata
+# depend on the demo's own versions).
+#
+# Credential: Satellite API. Inventory: groups sniper_test, sniper_prod (one
+# client each, inventory name = Satellite host name). Variables:
+# sniper_organization, sniper_environments, sniper_content_view,
+# sniper_filters, sniper_repositories.
+
+- name: Prepare the demo content
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    clients:
+      - host: "{{ groups.sniper_test | first }}"
+        environment: "{{ sniper_environments.test }}"
+      - host: "{{ groups.sniper_prod | first }}"
+        environment: "{{ sniper_environments.prod }}"
+    baseline_published: "{{ content_view.content_view.versions | selectattr('version', 'equalto', '1.0') | list | length > 0 }}"
+    outstanding: >-
+      {{ host_errata.results | map(attribute='host_errata') | flatten
+         | selectattr('type', 'equalto', 'security') | sort(attribute='issued') }}
+    earliest_issued: "{{ (outstanding | first).issued | regex_replace('^([0-9-]{10}).*$', '\\1') }}"
+    # Noon of the day before: one day back without date arithmetic filters,
+    # and safe across daylight saving changes.
+    sniper_baseline_end_date: >-
+      {{ '%Y-%m-%d' | strftime((earliest_issued | to_datetime('%Y-%m-%d')).timestamp() - 43200) }}
+  # The workshop's Satellite credential turns certificate validation off;
+  # the workshop Satellite has a publicly trusted certificate, so validate.
+  module_defaults:
+    group/redhat.satellite.satellite:
+      validate_certs: true
+  tasks:
+    - name: Create the lifecycle environments Test and Prod
+      redhat.satellite.lifecycle_environment:
+        organization: "{{ sniper_organization }}"
+        name: "{{ item.name }}"
+        prior: "{{ item.prior }}"
+      loop:
+        - name: "{{ sniper_environments.test }}"
+          prior: Library
+        - name: "{{ sniper_environments.prod }}"
+          prior: "{{ sniper_environments.test }}"
+
+    - name: Create the demo content view
+      redhat.satellite.content_view:
+        organization: "{{ sniper_organization }}"
+        name: "{{ sniper_content_view }}"
+        repositories: "{{ sniper_repositories }}"
+        solve_dependencies: false
+
+    - name: Read the content view
+      redhat.satellite.content_view_info:
+        organization: "{{ sniper_organization }}"
+        name: "{{ sniper_content_view }}"
+      register: content_view
+
+    - name: Publish the baseline as version 1.0
+      when: not baseline_published
+      block:
+        # Installable errata: available to the client in its current
+        # (workshop) content view; read before the clients are moved.
+        - name: Read the outstanding errata of both clients
+          redhat.satellite.host_errata_info:
+            host: "{{ item.host }}"
+          loop: "{{ clients }}"
+          loop_control:
+            label: "{{ item.host }}"
+          register: host_errata
+
+        - name: Require an outstanding security advisory to demo
+          ansible.builtin.assert:
+            that: outstanding | length > 0
+            fail_msg: The clients have no outstanding security advisory; there is nothing to patch in the demo.
+
+        # Packages that no erratum covers (part of the GA release) stay in.
+        # Collection 3.14 would otherwise add an rpm rule named after the
+        # filter (rule_state defaults to present).
+        - name: Create the filter of the original packages
+          redhat.satellite.content_view_filter:
+            organization: "{{ sniper_organization }}"
+            content_view: "{{ sniper_content_view }}"
+            name: "{{ sniper_filters.original_packages }}"
+            filter_type: rpm
+            inclusion: true
+            original_packages: true
+            rule_state: absent
+
+        # Collection 3.14 manages the date rule of an erratum filter in the
+        # same module (a separate content_view_filter_rule task would fight
+        # over date_type with this one).
+        - name: Create the erratum date filter up to the cutoff
+          redhat.satellite.content_view_filter:
+            organization: "{{ sniper_organization }}"
+            content_view: "{{ sniper_content_view }}"
+            name: "{{ sniper_filters.cutoff }}"
+            filter_type: erratum
+            inclusion: true
+            date_type: issued
+            end_date: "{{ sniper_baseline_end_date }}"
+            types: [security, bugfix, enhancement]
+
+        - name: Publish the baseline as version 1.0
+          redhat.satellite.content_view_version:
+            organization: "{{ sniper_organization }}"
+            content_view: "{{ sniper_content_view }}"
+            version: "1.0"
+            description: "Baseline, errata up to {{ sniper_baseline_end_date }}"
+
+        # The presenter picks the demo's advisories and cutoff dates from this.
+        - name: Show the advisories to patch in the demo, excluded by the cutoff
+          ansible.builtin.debug:
+            msg: "{{ item.issued }} {{ item.errata_id }} {{ item.title }} (cutoff {{ sniper_baseline_end_date }})"
+          loop: "{{ outstanding | unique(attribute='errata_id') }}"
+          loop_control:
+            label: "{{ item.errata_id }}"
+
+    # One environment per call, in path order: a version reaches an
+    # environment only after its prior one.
+    - name: Promote the baseline to Test, then Prod
+      redhat.satellite.content_view_version:
+        organization: "{{ sniper_organization }}"
+        content_view: "{{ sniper_content_view }}"
+        version: "1.0"
+        lifecycle_environments: ["{{ item }}"]
+      loop:
+        - "{{ sniper_environments.test }}"
+        - "{{ sniper_environments.prod }}"
+
+    - name: Move the clients into Test and Prod of the demo content view
+      redhat.satellite.host:
+        name: "{{ item.host }}"
+        organization: "{{ sniper_organization }}"
+        content_view: "{{ sniper_content_view }}"
+        lifecycle_environment: "{{ item.environment }}"
+      loop: "{{ clients }}"
+      loop_control:
+        label: "{{ item.host }} -> {{ item.environment }}"

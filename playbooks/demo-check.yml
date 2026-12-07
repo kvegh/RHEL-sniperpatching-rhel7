@@ -1,0 +1,65 @@
+---
+# Demo: check that the client of one lifecycle environment is fixed. Passes
+# when, for every requested CVE or advisory, yum lists the fixing advisory
+# as installed and none as still outstanding, and no reboot is pending (user
+# decision 2026-12-07: yum updateinfo plus reboot check).
+#
+# Survey: sniper_environment (test or prod), sniper_patch_id (CVE and/or RHSA
+# IDs; empty: no advisory at all outstanding, the check after the full
+# update, because the workshop demo has no fixed CVE catalog). Read only.
+#
+# Inventory: groups sniper_test, sniper_prod.
+
+- name: Check the client of the selected environment
+  hosts: "sniper_{{ sniper_environment }}"
+  gather_facts: false
+  vars_files:
+    - vars/requested-ids.yml
+  vars:
+    # Without IDs one unfiltered run: every outstanding advisory.
+    check_filters: "{{ sniper_yum_filters or [''] }}"
+    advisory_line: 'RH[SBE]A-[0-9]{4}:[0-9]+'
+    not_installed: "{{ installed.results | rejectattr('stdout', 'search', advisory_line) | map(attribute='item') | list }}"
+    still_outstanding: "{{ outstanding.results | selectattr('stdout', 'search', advisory_line) | map(attribute='item') | list }}"
+  tasks:
+    - name: List the installed advisories of each requested ID
+      ansible.builtin.command:
+        argv: [yum, --quiet, updateinfo, list, installed, "{{ item }}"]
+      environment:
+        LC_ALL: C
+      loop: "{{ sniper_yum_filters }}"
+      register: installed
+      changed_when: false
+
+    # yum lists the outstanding advisories without a list type.
+    - name: List the outstanding advisories of each requested ID
+      ansible.builtin.command:
+        argv: "{{ ['yum', '--quiet', 'updateinfo', 'list'] + ([item] if item else []) }}"
+      environment:
+        LC_ALL: C
+      loop: "{{ check_filters }}"
+      register: outstanding
+      changed_when: false
+
+    # No module reports whether an update needs a reboot (needs-restarting
+    # of yum-utils). rc 1: reboot needed.
+    - name: Check whether a reboot is pending
+      ansible.builtin.command:
+        argv: [needs-restarting, -r]
+      register: reboot_hint
+      changed_when: false
+      failed_when: reboot_hint.rc not in [0, 1]
+
+    # Advisory lines only: subscription-manager's yum plugin may add a status line.
+    - name: Require every requested ID fixed and no reboot pending
+      ansible.builtin.assert:
+        that:
+          - not_installed | length == 0
+          - still_outstanding | length == 0
+          - reboot_hint.rc == 0
+        fail_msg: >-
+          Not installed: {{ not_installed | join(', ') or 'none' }};
+          outstanding: {{ outstanding.results | map(attribute='stdout_lines') | flatten
+                          | select('search', advisory_line) | join('; ') or 'none' }};
+          reboot pending: {{ reboot_hint.rc == 1 }}.
+        success_msg: "Fixed: {{ sniper_yum_filters | join(', ') or 'every advisory of the content view version' }}; no reboot pending."

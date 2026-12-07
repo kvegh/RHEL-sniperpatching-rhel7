@@ -1,0 +1,23 @@
+---
+# Demo: promote the content view version that serves Test (the tested one)
+# to Prod. Idempotent: nothing to do when Prod already has it.
+#
+# Credential: Satellite API. Variables: sniper_organization,
+# sniper_content_view, sniper_environments.
+
+- name: Promote the tested version to Prod
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  # The workshop's Satellite credential turns certificate validation off;
+  # the workshop Satellite has a publicly trusted certificate, so validate.
+  module_defaults:
+    group/redhat.satellite.satellite:
+      validate_certs: true
+  tasks:
+    - name: Promote the Test version to Prod
+      redhat.satellite.content_view_version:
+        organization: "{{ sniper_organization }}"
+        content_view: "{{ sniper_content_view }}"
+        current_lifecycle_environment: "{{ sniper_environments.test }}"
+        lifecycle_environments: ["{{ sniper_environments.prod }}"]

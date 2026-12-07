@@ -1,0 +1,201 @@
+---
+# Configure the workshop's own AAP for the demo (user decision 2026-12-07:
+# one self-configuring setup playbook per workshop AAP). Runs as the job
+# template "RHEL sniper patching rhel7 - Setup" in that AAP (README) and
+# creates, with ansible.controller modules: the project on this repository,
+# the inventory with the two demo clients and the demo configuration, and the
+# six demo job templates.
+#
+# Reuses what every workshop of this type provides: the execution environment
+# (Core 2.15 with redhat.satellite 3.14.0 and ansible.controller 4.4.8), the
+# machine credential of the clients and the Satellite credential (it carries
+# the Satellite URL, so no workshop address is in this repository). Values are
+# fixed here (user decision: no CaC dispatch for the workshop); no secrets.
+#
+# Idempotent: rerun after a change of this file to update the objects.
+#
+# Credential: Red Hat Ansible Automation Platform (the workshop's controller
+# credential, injects CONTROLLER_HOST, CONTROLLER_USERNAME, CONTROLLER_PASSWORD).
+
+- name: Configure the demo in this AAP
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    organization: Default
+    object_name: RHEL sniper patching rhel7
+    execution_environment: auto_satellite workshop execution environment
+    satellite_credential: Satellite Credential
+    machine_credential: Workshop Credential
+    label: sniper_rhel7
+
+    # Workshop-standard client names; the Satellite knows them by the same names.
+    test_host: node1.example.com
+    prod_host: node2.example.com
+
+    # The demo configuration: inventory variables, so they also apply to the
+    # plays on the job's localhost (group "all"). The playbooks carry no
+    # defaults for these.
+    demo_variables:
+      sniper_organization: Default Organization
+      sniper_reboot_timeout: 900
+      # The workshop's synchronized RHEL 7 repositories (download policy on_demand).
+      sniper_repositories:
+        - product: Red Hat Enterprise Linux Server
+          name: Red Hat Enterprise Linux 7 Server RPMs x86_64 7Server
+        - product: Red Hat Enterprise Linux Server
+          name: Red Hat Enterprise Linux 7 Server - Extras RPMs x86_64
+      # The demo's own lifecycle path and content view, next to the workshop's.
+      sniper_environments:
+        test: sniper-rhel7-Test
+        prod: sniper-rhel7-Prod
+      sniper_content_view: sniper-rhel7
+      sniper_filters:
+        original_packages: original-packages
+        cutoff: errata-cutoff
+
+    environment_question:
+      question_name: Environment
+      question_description: Lifecycle environment of the client
+      variable: sniper_environment
+      type: multiplechoice
+      choices: [test, prod]
+      default: test
+      required: true
+
+    job_templates:
+      - step: Prepare demo
+        description: 'Lifecycle Test and Prod, content view with the live cutoff, version 1.0 in Test and Prod, clients moved.'
+        playbook: playbooks/demo-prepare.yml
+        credential: "{{ satellite_credential }}"
+        timeout: 7200
+      - step: Create minor update
+        description: 'Demo: add the advisories of the requested CVEs/RHSAs to the Test version (incremental update) and promote it to Test.'
+        playbook: playbooks/demo-minor-update.yml
+        credential: "{{ satellite_credential }}"
+        timeout: 3600
+        survey:
+          - question_name: CVE or advisory IDs
+            question_description: CVE and/or RHSA IDs, separated by spaces, commas or lines
+            variable: sniper_patch_id
+            type: textarea
+            default: ''
+            required: true
+            min: 1
+            max: 4096
+      - step: Patch host
+        description: 'Demo: patch the Test or Prod client (requested IDs only, or full update); shows the duration and the download summary.'
+        playbook: playbooks/demo-patch.yml
+        credential: "{{ machine_credential }}"
+        timeout: 3600
+        survey:
+          - "{{ environment_question }}"
+          - question_name: CVE or advisory IDs
+            question_description: CVE and/or RHSA IDs; empty for a full update to the content view
+            variable: sniper_patch_id
+            type: textarea
+            default: ''
+            required: false
+            min: 0
+            max: 4096
+      - step: Check patch
+        description: 'Demo: verify with yum updateinfo that the requested fixes are installed, none outstanding, no reboot pending.'
+        playbook: playbooks/demo-check.yml
+        credential: "{{ machine_credential }}"
+        timeout: 1800
+        survey:
+          - "{{ environment_question }}"
+          - question_name: CVE or advisory IDs
+            question_description: CVE and/or RHSA IDs; empty to require that no advisory is outstanding
+            variable: sniper_patch_id
+            type: textarea
+            default: ''
+            required: false
+            min: 0
+            max: 4096
+      - step: Promote to Prod
+        description: 'Demo: promote the content view version that serves Test to Prod.'
+        playbook: playbooks/demo-promote.yml
+        credential: "{{ satellite_credential }}"
+        timeout: 3600
+      - step: Publish cutoff update
+        description: 'Demo: synchronize, move the erratum date cutoff, publish a new version and promote it to Test.'
+        playbook: playbooks/demo-cutoff-update.yml
+        credential: "{{ satellite_credential }}"
+        timeout: 7200
+        survey:
+          - question_name: Erratum cutoff date
+            question_description: Include errata issued up to this date (YYYY-MM-DD)
+            variable: sniper_update_end_date
+            type: text
+            default: ''
+            required: true
+            min: 10
+            max: 10
+  tasks:
+    # Synchronized at once: the job templates below need its playbooks. Sync
+    # on launch with a cache of 300 s, so a series of demo jobs syncs once.
+    - name: Create the project
+      ansible.controller.project:
+        name: "{{ object_name }}"
+        description: RHEL sniper patching, workshop rhel7 version (public code repository kvegh/RHEL-sniperpatching-rhel7)
+        organization: "{{ organization }}"
+        scm_type: git
+        scm_url: https://github.com/kvegh/RHEL-sniperpatching-rhel7.git
+        scm_branch: main
+        scm_update_on_launch: true
+        scm_update_cache_timeout: 300
+        default_environment: "{{ execution_environment }}"
+        update_project: true
+        wait: true
+
+    - name: Create the inventory with the demo configuration
+      ansible.controller.inventory:
+        name: "{{ object_name }}"
+        description: RHEL sniper patching, workshop rhel7 version (two workshop RHEL 7 clients)
+        organization: "{{ organization }}"
+        variables: "{{ demo_variables }}"
+
+    - name: Add the clients
+      ansible.controller.host:
+        name: "{{ item }}"
+        inventory: "{{ object_name }}"
+      loop:
+        - "{{ test_host }}"
+        - "{{ prod_host }}"
+
+    # The playbooks address the clients by these groups.
+    - name: Create the groups of the Test and Prod client
+      ansible.controller.group:
+        name: "{{ item.group }}"
+        inventory: "{{ object_name }}"
+        hosts: ["{{ item.host }}"]
+      loop:
+        - group: sniper_test
+          host: "{{ test_host }}"
+        - group: sniper_prod
+          host: "{{ prod_host }}"
+
+    - name: Create the label of the demo job templates
+      ansible.controller.label:
+        name: "{{ label }}"
+        organization: "{{ organization }}"
+
+    - name: Create the demo job templates
+      ansible.controller.job_template:
+        name: "{{ object_name }} - {{ item.step }}"
+        description: "{{ item.description }}"
+        organization: "{{ organization }}"
+        job_type: run
+        project: "{{ object_name }}"
+        inventory: "{{ object_name }}"
+        playbook: "{{ item.playbook }}"
+        execution_environment: "{{ execution_environment }}"
+        credentials: ["{{ item.credential }}"]
+        labels: ["{{ label }}"]
+        timeout: "{{ item.timeout }}"
+        survey_enabled: "{{ item.survey is defined }}"
+        survey_spec: "{{ {'name': item.step, 'description': item.description, 'spec': item.survey} if item.survey is defined else omit }}"
+      loop: "{{ job_templates }}"
+      loop_control:
+        label: "{{ item.step }}"
