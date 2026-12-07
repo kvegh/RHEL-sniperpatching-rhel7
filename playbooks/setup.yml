@@ -156,10 +156,13 @@
         organization: "{{ organization }}"
         variables: "{{ demo_variables }}"
 
+    # enabled explicitly: collection 4.4.8 sends null when it is unset, and
+    # AAP 2.4 stores that as disabled (first setup test 2026-12-07).
     - name: Add the clients
       ansible.controller.host:
         name: "{{ item }}"
         inventory: "{{ object_name }}"
+        enabled: true
       loop:
         - "{{ test_host }}"
         - "{{ prod_host }}"
