@@ -30,8 +30,10 @@
       - host: "{{ groups.sniper_prod | first }}"
         environment: "{{ sniper_environments.prod }}"
     baseline_published: "{{ content_view.content_view.versions | selectattr('version', 'equalto', '1.0') | list | length > 0 }}"
+    # default: on a rerun the errata read is skipped, but the loop of the
+    # report task is still templated.
     outstanding: >-
-      {{ host_errata.results | map(attribute='host_errata') | flatten
+      {{ host_errata.results | map(attribute='host_errata', default=[]) | flatten
          | selectattr('type', 'equalto', 'security') | sort(attribute='issued') }}
     earliest_issued: "{{ (outstanding | first).issued | regex_replace('^([0-9-]{10}).*$', '\\1') }}"
     # Noon of the day before: one day back without date arithmetic filters,
