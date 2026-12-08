@@ -1,5 +1,21 @@
 # Design decisions history
 
+## 2026-12-08 04:48 CET — Own inventory confirmed by the user (WF5, decision)
+
+- Decided: the user confirmed the earlier agent choice "own inventory 'RHEL sniper
+  patching rhel7' instead of the 'Workshop Inventory'" (entry "Repository created from
+  the rhel7 track"), on the condition that it is the same architecture as rhel9.
+- Checked before recording: rhel9 uses the same pattern — its own inventory "RHEL
+  sniper patching rhel9" (private CaC), groups `sniper_test` and `sniper_prod`, demo
+  configuration as inventory variables. rhel7 differs only in being created by
+  `setup.yml` instead of the CaC apply.
+- Why: the playbooks keep rhel9's group addressing (`setup.yml` lines 152-180, about
+  30 lines) and the shared workshop inventory stays unchanged.
+- Alternatives rejected: add groups and variables to the Workshop Inventory (changes
+  a shared workshop object); use the Workshop Inventory unchanged (playbooks and
+  variable handling would diverge from rhel9).
+- No code change; this supersedes the "Agent choice" label of that item.
+
 ## 2026-12-07 CET — First workshop test passed (WF5)
 
 Workshop AAP (controller 4.5.30), code `a335bd2`. Objects created through the API as a
