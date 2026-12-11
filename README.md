@@ -3,6 +3,37 @@
 Version **0.0.1** (file [`VERSION`](VERSION)). Quick guide: [TLDR.md](TLDR.md).
 Local RHEL 9 version and demo visualization: [kvegh/RHEL-sniperpatching-rhel9](https://github.com/kvegh/RHEL-sniperpatching-rhel9).
 
+## Continuation status
+
+Published application version remains **0.0.1**; this update changes documentation.
+Read the setup/demo/test sections below and the
+[decision history](design_decisions_history.md). The RHEL9 rewrite is the code's
+origin, not a requirement to use its newer runtime: this project deliberately
+retains the workshop's Core 2.15/Satellite collection 3.14 compatibility.
+
+The public setup playbook configures each participant's AAP. A shared private
+controller holding participants' credentials and a private RHEL7 CaC subtree were
+earlier proposals superseded by this design. Existing protected workshop
+credentials supply access; the private sniper companion retains necessary
+protected operational context. Do not copy those inputs into this public repo.
+
+Four complete cycles and unchanged setup/preparation reruns were verified in one
+workshop on 2026-12-07. Other workshops, later cycles and the full CVE-input path
+remain unverified. A listed procedure is not a statement that a workshop is
+currently available. Confirm access, baseline and authorized scope before any
+new run; resetting the content view cannot reverse installed packages.
+
+The user deferred the general after-rewrite review on 2026-12-07. The applicable
+copied-code findings are retained in the
+[RHEL9 review findings](https://github.com/kvegh/RHEL-sniperpatching-rhel9/blob/main/TODO.md).
+Functional success is not formal review acceptance. Preserve these limits and
+existing holds; this knowledge review starts no workshop activity or cleanup.
+
+Project continuation information belongs in owning Git documentation with
+established protected inputs. Beads remains the live tracker. Neither full chat
+restoration nor a shared Dolt service is a recovery prerequisite. Repository-only
+fresh-agent recreation has not been verified by this documentation change.
+
 ## Purpose
 
 Ansible Automation Platform (AAP) and Red Hat Satellite patch one security fix

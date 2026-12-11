@@ -1,5 +1,34 @@
 # Design decisions history
 
+## Repository continuation and review boundaries — 2026-12-11 18:15 CET
+
+User decision (2026-12-11 CET, exact decision time not independently retained):
+preserve necessary project understanding and missing decisions in owning Git
+repositories, with sensitive operational context in the existing private
+companion. No chat backup or new shared Dolt service is the recovery baseline;
+Beads remains the live tracker. This entry implements documentation recovery,
+not a runtime/architecture change or transferred operational permission.
+
+Earlier decisions and outcomes remain authoritative:
+
+- The workshop supplies its Satellite and clients; setup runs separately on each
+  participant's AAP, without a central store of participants' AAP credentials.
+  This supersedes the older proposed private RHEL7 CaC apply route. The existing
+  public setup and the private companion's December 7 supersession entry agree.
+- The user confirmed the separate inventory on December 8 (entry below).
+  Keep Workshop Inventory unchanged and retain the workshop-compatible runtime.
+- Four cycles and idempotent reruns passed on December 7; further workshops,
+  later cycles and the full CVE-input path are not established by that evidence.
+- The user deferred the general after-rewrite review on December 7 (13:27 and
+  21:18 CET statements in the shared rewrite conversation). Include RHEL7 where
+  it copied the reviewed RHEL9 code. Concrete findings stay in the RHEL9 TODO;
+  successful functional tests do not establish formal acceptance.
+
+README now provides the continuation entry point and protected-context ownership.
+No code/version, workshop object, credential or local access file changed.
+Fresh-agent recreation and current workshop availability were not tested.
+Documentation implementation commit will be recorded in the following entry.
+
 ## 2026-12-08 04:48 CET — Own inventory confirmed by the user (WF5, decision)
 
 - Decided: the user confirmed the earlier agent choice "own inventory 'RHEL sniper
